@@ -1,0 +1,2 @@
+id_fuente,nombre_fuente,entidad,url,reporte_vista,fecha_consulta,periodo,observaciones
+SUI-O3-2026-11-25,Sistema Único de Información (SUI) - Herramienta O3 Web,Superintendencia de Servicios Públicos Domiciliarios (Superservicios),https://sui.superservicios.gov.co/Reportes-del-Sector/Energia,SUI_COMERCIAL_ENERGIA/VISTA_FACTURACION_ENERGIA (Estrato: Alumbrado Publico),2026-11-25,2015-2025,Componente energético facturado del alumbrado público (consumo kWh y facturación COP). No incluye costos de mantenimiento ni expansión de red.
