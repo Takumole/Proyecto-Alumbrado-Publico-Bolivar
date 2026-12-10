@@ -74,7 +74,7 @@ public class PanelGraficoBarras extends PanelGraficoBase {
         double minVal = Double.POSITIVE_INFINITY;
         double totalPositivo = 0;
         for (Double v : datos.values()) {
-            double x = v == null ? 0.0 : v;
+            double x = v == null ? 0.0 : v; // sin dato: no dibuja barra, pero la escala incluye el cero
             maxVal = Math.max(maxVal, x);
             minVal = Math.min(minVal, x);
             if (x > 0) totalPositivo += x;
@@ -112,7 +112,12 @@ public class PanelGraficoBarras extends PanelGraficoBase {
             String etiqueta = entry.getKey();
             int cx = padL + i * slot + slot / 2;
             int x = cx - barW / 2;
-            double v = entry.getValue() == null ? 0.0 : entry.getValue();
+            if (entry.getValue() == null) {
+                dibujarSinDato(g2, etiqueta, cx, slot, zeroY, padT, plotH, fm);
+                i++;
+                continue;
+            }
+            double v = entry.getValue();
             int valY = aY(v, eMin, eMax, padT, plotH);
             int yTop = Math.min(zeroY, valY);
             int barH = Math.max(2, Math.abs(zeroY - valY));
@@ -153,6 +158,24 @@ public class PanelGraficoBarras extends PanelGraficoBase {
             agregarZona(new Rectangle(cx - slot / 2, padT, slot, plotH + 40), tip.toString(), etiqueta);
             i++;
         }
+    }
+
+    /** Un municipio sin registros no es una barra de cero: se marca «Sin dato» sobre el eje. */
+    private void dibujarSinDato(Graphics2D g2, String etiqueta, int cx, int slot, int zeroY,
+                                int padT, int plotH, FontMetrics fm) {
+        g2.setFont(FUENTE_AYUDA);
+        g2.setColor(COLOR_EJE);
+        String txt = Formateador.SIN_DATO;
+        g2.drawString(txt, cx - g2.getFontMetrics().stringWidth(txt) / 2, zeroY - 5);
+        g2.setFont(FUENTE_EJE);
+        List<String> lineas = partirEtiqueta(etiqueta, fm, slot - 4);
+        for (int k = 0; k < lineas.size(); k++) {
+            String l = lineas.get(k);
+            g2.drawString(l, cx - fm.stringWidth(l) / 2, padT + plotH + 17 + k * 13);
+        }
+        agregarZona(new Rectangle(cx - slot / 2, padT, slot, plotH + 40),
+                "<html><b>" + html(etiqueta) + "</b><br>" + Formateador.SIN_DATO
+                        + ": la fuente no reporta esta vigencia</html>", etiqueta);
     }
 
     /**

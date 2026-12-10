@@ -117,7 +117,7 @@ public class ExportadorReportes {
                 + "  ·  Generado: " + d.getFechaGeneracion().format(FORMATO_FECHA), "sub").finFila();
         x.fila().texto(d.getFuente() == null ? "" : "Fuente: " + d.getFuente().getNombreFuente()
                 + " (consulta " + d.getFuente().getFechaConsulta() + ")", "sub").finFila();
-        x.fila().texto("Valores negativos = refacturaciones del prestador. N/D = variación no calculable (base ≤ 0).", "sub").finFila();
+        x.fila().texto("Valores negativos = refacturaciones del prestador. N/D = variación no calculable (base ≤ 0 o vigencia sin dato). Sin dato = la fuente no reporta la vigencia.", "sub").finFila();
         x.fila().finFila();
         x.fila().texto("Código DANE", "hdr").texto("Municipio", "hdr").texto("Valor inicial (" + d.getAnioInicio() + ")", "hdr")
                 .texto("Valor final (" + d.getAnioFin() + ")", "hdr").texto("Total del período", "hdr")
@@ -125,7 +125,7 @@ public class ExportadorReportes {
                 .texto("Participación final", "hdr").texto("Obs. de calidad", "hdr").finFila();
         for (ResumenMunicipio r : d.getResumenes()) {
             x.fila().texto(r.getMunicipio().getCodigoDane(), "celda").texto(r.getMunicipio().getNombre(), "celda")
-                    .numero(r.getValorInicio(), est).numero(r.getValorFin(), est)
+                    .numeroOSinDato(r.getValorInicio(), est).numeroOSinDato(r.getValorFin(), est)
                     .numero(r.getTotalPeriodo(), est).numero(r.getPromedioAnual(), est)
                     .numero(r.getVigenciasValidas(), "entero")
                     .porcentaje(r.getVariacionAcumuladaPct()).porcentaje(r.getParticipacionFinPct())
@@ -307,7 +307,7 @@ public class ExportadorReportes {
         ConceptoAnalisis c = d.getConcepto();
         List<IndicadorAnual> serie = d.getSerieGrupo();
         Double varAcum = serie.size() >= 2
-                ? servicio.ServicioAnalisis.calcularVariacionPorcentual(serie.get(serie.size() - 1).getValor(), serie.get(0).getValor())
+                ? servicio.ServicioAnalisis.variacionEntre(serie.get(0), serie.get(serie.size() - 1))
                 : null;
         IndicadorAnual pico = null;
         for (IndicadorAnual ind : serie) {
@@ -333,6 +333,10 @@ public class ExportadorReportes {
         pdf.setY(y0 + 54);
     }
 
+    private static boolean esNegativoOFaltante(Double valor) {
+        return valor == null || valor < 0;
+    }
+
     private void pdfResumen(EscritorPdf pdf, DatosReporte d) {
         ConceptoAnalisis c = d.getConcepto();
         titulo(pdf, "1. Resumen por municipio (" + c.getEtiqueta() + ")");
@@ -343,7 +347,7 @@ public class ExportadorReportes {
         List<String[]> filas = new ArrayList<>();
         Set<Integer> alertas = new HashSet<>();
         for (ResumenMunicipio r : d.getResumenes()) {
-            if (r.getValorInicio() < 0 || r.getValorFin() < 0) alertas.add(filas.size());
+            if (esNegativoOFaltante(r.getValorInicio()) || esNegativoOFaltante(r.getValorFin())) alertas.add(filas.size());
             filas.add(new String[]{
                 r.getMunicipio().getCodigoDane(), r.getMunicipio().getNombre(),
                 Formateador.valor(r.getValorInicio(), c), Formateador.valor(r.getValorFin(), c),
@@ -404,7 +408,7 @@ public class ExportadorReportes {
         }
         tabla(pdf, enc, anchos, derecha, filas, alertas, null, 7.6f);
         pdf.texto(EscritorPdf.MARGEN, pdf.getY() + 10, "Obs. = registros de la vigencia con observaciones de calidad "
-                + "(detalle en la sección 4). En rojo: variación no calculable por base <= 0.", 7f, false, GRIS_TEXTO);
+                + "(detalle en la sección 4). En rojo: variación no calculable (base <= 0 o vigencia incompleta).", 7f, false, GRIS_TEXTO);
         pdf.avanzar(24);
     }
 
@@ -653,6 +657,11 @@ public class ExportadorReportes {
                 xml.append("<Cell ss:StyleID=\"").append(estilo).append("\"><Data ss:Type=\"String\">")
                    .append(escaparXml(valor == null ? "" : valor)).append("</Data></Cell>");
                 return this;
+            }
+
+            /** Celda numérica, o el texto «Sin dato» si el valor falta (nunca un 0). */
+            Fila numeroOSinDato(Double valor, String estilo) {
+                return valor == null ? texto(Formateador.SIN_DATO, "celdaCentro") : numero(valor, estilo);
             }
 
             Fila numero(double valor, String estilo) {

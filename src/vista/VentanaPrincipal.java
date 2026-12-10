@@ -752,8 +752,7 @@ public class VentanaPrincipal extends JFrame {
             if (pico == null || ind.getValor() > pico.getValor()) pico = ind;
         }
         Double varAcum = serieGrupo.size() >= 2
-                ? ServicioAnalisis.calcularVariacionPorcentual(
-                        serieGrupo.get(serieGrupo.size() - 1).getValor(), serieGrupo.get(0).getValor())
+                ? ServicioAnalisis.variacionEntre(serieGrupo.get(0), serieGrupo.get(serieGrupo.size() - 1))
                 : null;
         int anomalias = 0;
         for (HallazgoCalidad h : analisis.obtenerHallazgos(ini, fin)) {
@@ -876,7 +875,7 @@ public class VentanaPrincipal extends JFrame {
         List<Object[]> filas = new ArrayList<>();
         for (IndicadorAnual ind : serie) {
             filas.add(new Object[]{
-                ind.getAnio(), ind.getValor(), ind.getVariacionAnualPct(), ind.getParticipacionPct(),
+                ind.getAnio(), ind.getValorReportado(), ind.getVariacionAnualPct(), ind.getParticipacionPct(),
                 ind.getCantidadRegistros(), ind.getCantidadAnomalias(), ind.getNotaCalculo()
             });
         }
@@ -1246,9 +1245,15 @@ public class VentanaPrincipal extends JFrame {
         return f.isEmpty() ? "MANUAL" : f.get(0).getIdFuente();
     }
 
+    /** Ordena de mayor a menor; los municipios sin dato (null) quedan al final. */
     private static Map<String, Double> ordenarDescendente(Map<String, Double> datos) {
         List<Map.Entry<String, Double>> lista = new ArrayList<>(datos.entrySet());
-        lista.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
+        lista.sort((a, b) -> {
+            if (a.getValue() == null || b.getValue() == null) {
+                return a.getValue() == null ? (b.getValue() == null ? 0 : 1) : -1;
+            }
+            return Double.compare(b.getValue(), a.getValue());
+        });
         Map<String, Double> ordenado = new LinkedHashMap<>();
         for (Map.Entry<String, Double> e : lista) ordenado.put(e.getKey(), e.getValue());
         return ordenado;

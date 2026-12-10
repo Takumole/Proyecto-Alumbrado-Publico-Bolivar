@@ -20,6 +20,8 @@ public final class Formateador {
     public static final Locale LOCALE_CO = Locale.forLanguageTag("es-CO");
     /** Texto mostrado cuando un indicador no se puede calcular. */
     public static final String NO_DISPONIBLE = "N/D";
+    /** Texto mostrado cuando una vigencia no tiene registros en la fuente (faltante, no cero). */
+    public static final String SIN_DATO = "Sin dato";
 
     private Formateador() {
     }
@@ -53,6 +55,11 @@ public final class Formateador {
     /** Formatea según la unidad del concepto analizado. */
     public static String valor(double valor, ConceptoAnalisis concepto) {
         return concepto != null && concepto.isMonetario() ? moneda(valor) : kwh(valor);
+    }
+
+    /** Igual que {@link #valor(double, ConceptoAnalisis)}, pero null (faltante) → "Sin dato". */
+    public static String valor(Double valor, ConceptoAnalisis concepto) {
+        return valor == null ? SIN_DATO : valor(valor.doubleValue(), concepto);
     }
 
     /** Porcentaje con signo: 95.567 → "+95,57 %"; null → "N/D". */
@@ -90,6 +97,11 @@ public final class Formateador {
     /** Número para CSV: punto decimal, 2 decimales, sin miles (ej. "179367791364.00"). */
     public static String csvDecimal(double valor) {
         return String.format(Locale.ROOT, "%.2f", valor);
+    }
+
+    /** Número para CSV; null (faltante) → "SIN_DATO", nunca 0. */
+    public static String csvDecimal(Double valor) {
+        return valor == null ? "SIN_DATO" : csvDecimal(valor.doubleValue());
     }
 
     /** Porcentaje para CSV (sin símbolo); null → "N/D". */

@@ -2,13 +2,14 @@ package modelo;
 
 /**
  * Consolidado de indicadores de un municipio en un intervalo de vigencias.
+ * El valor inicial o final es null si esa vigencia no tiene registros en la fuente.
  */
 public class ResumenMunicipio {
     private final Municipio municipio;
     private final int anioInicio;
     private final int anioFin;
-    private final double valorInicio;
-    private final double valorFin;
+    private final Double valorInicio;
+    private final Double valorFin;
     private final double totalPeriodo;
     private final double promedioAnual;
     private final int vigenciasValidas;
@@ -21,7 +22,7 @@ public class ResumenMunicipio {
     private final int registrosConAnomalia;
 
     public ResumenMunicipio(Municipio municipio, int anioInicio, int anioFin,
-                            double valorInicio, double valorFin, double totalPeriodo,
+                            Double valorInicio, Double valorFin, double totalPeriodo,
                             double promedioAnual, int vigenciasValidas,
                             Double variacionAcumuladaPct, Double participacionFinPct,
                             double valorMaximo, int anioMaximo,
@@ -46,8 +47,10 @@ public class ResumenMunicipio {
     public Municipio getMunicipio() { return municipio; }
     public int getAnioInicio() { return anioInicio; }
     public int getAnioFin() { return anioFin; }
-    public double getValorInicio() { return valorInicio; }
-    public double getValorFin() { return valorFin; }
+    /** Valor de la vigencia inicial, o null si no hay registros (faltante). */
+    public Double getValorInicio() { return valorInicio; }
+    /** Valor de la vigencia final, o null si no hay registros (faltante). */
+    public Double getValorFin() { return valorFin; }
     public double getTotalPeriodo() { return totalPeriodo; }
     public double getPromedioAnual() { return promedioAnual; }
     public int getVigenciasValidas() { return vigenciasValidas; }

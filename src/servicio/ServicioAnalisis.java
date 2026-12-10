@@ -15,10 +15,12 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
@@ -121,6 +123,17 @@ public class ServicioAnalisis {
         return ((valorActual - valorAnterior) / valorAnterior) * 100.0;
     }
 
+    /**
+     * Variación entre dos indicadores. Es null (N/D) si alguno de los dos está incompleto
+     * —una vigencia faltante no es un cero— o si la base es cero o negativa.
+     */
+    public static Double variacionEntre(IndicadorAnual inicial, IndicadorAnual fin) {
+        if (inicial == null || fin == null || !inicial.isCompleto() || !fin.isCompleto()) {
+            return null;
+        }
+        return calcularVariacionPorcentual(fin.getValor(), inicial.getValor());
+    }
+
     /** Agrupa los registros por año para no recorrer la lista completa en cada vigencia. */
     private Map<Integer, List<RegistroAlumbrado>> agruparPorAnio(Collection<RegistroAlumbrado> regs) {
         Map<Integer, List<RegistroAlumbrado>> mapa = new HashMap<>();
@@ -159,29 +172,53 @@ public class ServicioAnalisis {
 
     /**
      * Serie anual consolidada para el grupo completo (todos los municipios).
+     * <p>
+     * Si a una vigencia le faltan municipios, su suma es parcial: se marca como incompleta,
+     * se nombran los municipios sin dato y no se calcula la variación con ella, porque
+     * compararía años con distinto número de municipios.
      */
     public List<IndicadorAnual> calcularSerieGrupo(int anioInicio, int anioFin, ConceptoAnalisis concepto) {
         Map<Integer, List<RegistroAlumbrado>> porAnio = agruparPorAnio(repositorio.obtenerRegistros());
         List<IndicadorAnual> serie = new ArrayList<>();
-        Double valorAnterior = null;
+        IndicadorAnual anterior = null;
         for (int anio = anioInicio; anio <= anioFin; anio++) {
             List<RegistroAlumbrado> delAnio = porAnio.getOrDefault(anio, Collections.<RegistroAlumbrado>emptyList());
             double suma = sumar(delAnio, concepto);
+            List<String> sinDato = municipiosSinDato(delAnio);
+            boolean completo = sinDato.isEmpty();
             Double varPct = null;
-            String nota = "Cálculo normal";
-            if (valorAnterior != null) {
-                varPct = calcularVariacionPorcentual(suma, valorAnterior);
-                if (varPct == null) {
-                    nota = "No calculable: base del año anterior <= 0";
-                }
-            } else {
+            String nota;
+            if (!completo) {
+                nota = "Incompleto: sin datos de " + String.join(", ", sinDato) + "; variación no calculable";
+            } else if (anterior == null) {
                 nota = "Vigencia inicial del intervalo";
+            } else if (!anterior.isCompleto()) {
+                nota = "Variación no calculable: la vigencia anterior está incompleta";
+            } else {
+                varPct = calcularVariacionPorcentual(suma, anterior.getValor());
+                nota = varPct == null ? "No calculable: base del año anterior <= 0" : "Cálculo normal";
             }
-            serie.add(new IndicadorAnual("GRUPO1", "Norte Bolivarense", anio, suma,
-                    varPct, 100.0, delAnio.size(), contarAnomalias(delAnio), nota));
-            valorAnterior = suma;
+            IndicadorAnual ind = new IndicadorAnual("GRUPO1", "Norte Bolivarense", anio, suma,
+                    varPct, 100.0, delAnio.size(), contarAnomalias(delAnio), nota, completo);
+            serie.add(ind);
+            anterior = ind;
         }
         return serie;
+    }
+
+    /** Nombres de los municipios del grupo que no tienen ningún registro en la lista dada. */
+    private List<String> municipiosSinDato(List<RegistroAlumbrado> delAnio) {
+        Set<String> conDato = new HashSet<>();
+        for (RegistroAlumbrado r : delAnio) {
+            conDato.add(r.getCodigoMunicipio());
+        }
+        List<String> faltan = new ArrayList<>();
+        for (Municipio m : repositorio.obtenerMunicipios()) {
+            if (!conDato.contains(m.getCodigoDane())) {
+                faltan.add(m.getNombre());
+            }
+        }
+        return faltan;
     }
 
     private static Map<Integer, Double> totalesPorAnio(List<IndicadorAnual> serieGrupo) {
@@ -234,7 +271,7 @@ public class ServicioAnalisis {
                 nota = "Vigencia inicial del intervalo";
             }
             double totalG = totalesGrupo.getOrDefault(anio, 0.0);
-            Double partPct = (totalG > 0.0) ? (suma / totalG) * 100.0 : null;
+            Double partPct = (!regs.isEmpty() && totalG > 0.0) ? (suma / totalG) * 100.0 : null;
             serie.add(new IndicadorAnual(codigo, nombre, anio, suma,
                     varPct, partPct, regs.size(), contarAnomalias(regs), nota));
             valorAnterior = regs.isEmpty() ? null : suma;
@@ -285,8 +322,10 @@ public class ServicioAnalisis {
     }
 
     private ResumenMunicipio resumir(Municipio m, List<IndicadorAnual> serie, int anioInicio, int anioFin) {
-        double valIni = serie.get(0).getValor();
-        double valFin = serie.get(serie.size() - 1).getValor();
+        IndicadorAnual primero = serie.get(0);
+        IndicadorAnual ultimo = serie.get(serie.size() - 1);
+        Double valIni = primero.getValorReportado();
+        Double valFin = ultimo.getValorReportado();
         double total = 0.0;
         int vigenciasValidas = 0;
         double maxVal = Double.NEGATIVE_INFINITY;
@@ -316,7 +355,7 @@ public class ServicioAnalisis {
         }
 
         double promedio = vigenciasValidas > 0 ? total / vigenciasValidas : 0.0;
-        Double varAcum = calcularVariacionPorcentual(valFin, valIni);
+        Double varAcum = variacionEntre(primero, ultimo);
         Double partFin = serie.get(serie.size() - 1).getParticipacionPct();
 
         return new ResumenMunicipio(
@@ -346,6 +385,7 @@ public class ServicioAnalisis {
 
     /**
      * Mapa rápido nombreMunicipio -> valor total en un año dado (para barras y mapa territorial).
+     * El valor es null cuando el municipio no tiene registros en ese año (faltante, no cero).
      */
     public Map<String, Double> obtenerValoresPorMunicipioEnAnio(int anio, ConceptoAnalisis concepto) {
         Map<String, Map<Integer, List<RegistroAlumbrado>>> indice = indexarPorMunicipio();
@@ -353,7 +393,7 @@ public class ServicioAnalisis {
         for (Municipio m : repositorio.obtenerMunicipios()) {
             List<RegistroAlumbrado> regs = indice.getOrDefault(m.getCodigoDane(), Collections.emptyMap())
                     .getOrDefault(anio, Collections.<RegistroAlumbrado>emptyList());
-            mapa.put(m.getNombre(), sumar(regs, concepto));
+            mapa.put(m.getNombre(), regs.isEmpty() ? null : Double.valueOf(sumar(regs, concepto)));
         }
         return mapa;
     }

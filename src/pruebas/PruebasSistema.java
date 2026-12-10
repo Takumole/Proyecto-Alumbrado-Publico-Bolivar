@@ -1,12 +1,13 @@
 package pruebas;
 
-import app.Main;
+import app.App;
 import datos.CsvRepositorio;
 import datos.ResultadoImportacion;
 import modelo.ConceptoAnalisis;
 import modelo.DatosReporte;
 import modelo.IndicadorAnual;
 import modelo.RegistroAlumbrado;
+import modelo.ResumenMunicipio;
 import reportes.ExportadorReportes;
 import servicio.ServicioAnalisis;
 import servicio.ServicioAutenticacion;
@@ -22,6 +23,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /**
@@ -30,7 +32,7 @@ import java.util.stream.Stream;
  * <p>
  * Se ejecuta con la configuración regional es-CO (como un Windows en español de Colombia)
  * para comprobar que los reportes no dependen del idioma del sistema.
- * La prueba P13 trabaja sobre una copia temporal de data/ y no modifica los datos reales.
+ * Las pruebas P13 a P15 trabajan sobre copias temporales de data/ y no modifican los datos reales.
  */
 public class PruebasSistema {
     private static int aprobadas = 0;
@@ -53,7 +55,7 @@ public class PruebasSistema {
         System.out.println("=== EJECUCION DE PRUEBAS UNITARIAS Y DE INTEGRACION ===");
         System.out.println("Configuración regional de prueba: " + Locale.getDefault().toLanguageTag()
                 + " | Java " + System.getProperty("java.version"));
-        File dirDatos = Main.localizarDirectorioDatos();
+        File dirDatos = App.localizarDirectorioDatos();
         byte[] registrosAntes = Files.readAllBytes(new File(dirDatos, "registros_alumbrado.csv").toPath());
 
         CsvRepositorio repo = new CsvRepositorio(dirDatos);
@@ -115,6 +117,11 @@ public class PruebasSistema {
         byte[] registrosDespues = Files.readAllBytes(new File(dirDatos, "registros_alumbrado.csv").toPath());
         verificar("P13 - Gestión de datos: corrección, importación y duplicados con trazabilidad (copia temporal)",
                 gestion && Arrays.equals(registrosAntes, registrosDespues));
+
+        verificar("P14 - Vigencia faltante: se muestra «Sin dato» y N/D, nunca $0 ni -100 % (copia temporal)",
+                probarFaltanteEnCopia(dirDatos));
+        verificar("P15 - Importación: rechaza fuente no registrada, unidad distinta de kWh y moneda distinta de COP",
+                probarValidacionImportacion(dirDatos));
 
         System.out.println("=======================================================");
         System.out.println("Resultado: " + aprobadas + " aprobadas, " + fallidas + " fallidas.");
@@ -201,6 +208,91 @@ public class PruebasSistema {
             if (!correccionOk) System.out.println("       Corrección: líneas distintas=" + distintas + ", auditado=" + auditado + ", persistido=" + persistido);
             if (!importacionOk) System.out.println("       Importación: " + res.resumen().replace("\n", " | "));
             return duplicadoRechazado && correccionOk && importacionOk;
+        } finally {
+            borrarCarpeta(tmp);
+        }
+    }
+
+    /** Copia data/ a una carpeta temporal y devuelve su ruta. */
+    private static Path copiarDatos(File dirDatos) throws IOException {
+        Path tmp = Files.createTempDirectory("alumbrado_prueba_");
+        for (String n : new String[]{"municipios.csv", "fuentes.csv", "registros_alumbrado.csv", "usuarios.csv"}) {
+            Files.copy(new File(dirDatos, n).toPath(), tmp.resolve(n), StandardCopyOption.REPLACE_EXISTING);
+        }
+        return tmp;
+    }
+
+    /**
+     * P14: en una copia se quitan los registros de Turbana 2025. El sistema debe mostrar ese
+     * año como faltante (valor null, «Sin dato»), sin variación ni participación, y la serie
+     * del grupo de 2025 debe quedar marcada como incompleta, sin variación.
+     */
+    private static boolean probarFaltanteEnCopia(File dirDatos) throws IOException {
+        Path tmp = copiarDatos(dirDatos);
+        try {
+            Path archivo = tmp.resolve("registros_alumbrado.csv");
+            List<String> filas = new ArrayList<>();
+            for (String l : Files.readAllLines(archivo, StandardCharsets.UTF_8)) {
+                String[] c = CsvRepositorio.parsearLineaCsv(l);
+                if (!(c.length > 4 && "13838".equals(c[1].trim()) && "2025".equals(c[4].trim()))) filas.add(l);
+            }
+            Files.write(archivo, filas, StandardCharsets.UTF_8);
+            ServicioAnalisis s = new ServicioAnalisis(new CsvRepositorio(tmp.toFile()));
+            ConceptoAnalisis c = ConceptoAnalisis.FACTURACION_TOTAL;
+
+            ResumenMunicipio turbana = null;
+            for (ResumenMunicipio r : s.calcularResumenesMunicipales(2015, 2025, c)) {
+                if ("13838".equals(r.getMunicipio().getCodigoDane())) turbana = r;
+            }
+            boolean resumenOk = turbana != null && turbana.getValorFin() == null
+                    && turbana.getVariacionAcumuladaPct() == null && turbana.getParticipacionFinPct() == null
+                    && turbana.getVigenciasValidas() == 10;
+
+            Map<String, Double> mapa2025 = s.obtenerValoresPorMunicipioEnAnio(2025, c);
+            boolean mapaOk = mapa2025.containsKey("Turbana") && mapa2025.get("Turbana") == null;
+
+            List<IndicadorAnual> grupo = s.calcularSerieGrupo(2015, 2025, c);
+            IndicadorAnual g2025 = grupo.get(grupo.size() - 1);
+            boolean grupoOk = !g2025.isCompleto() && g2025.getVariacionAnualPct() == null
+                    && g2025.getNotaCalculo().contains("Turbana")
+                    && ServicioAnalisis.variacionEntre(grupo.get(0), g2025) == null;
+
+            boolean textoOk = "Sin dato".equals(servicio.Formateador.valor((Double) null, c));
+
+            if (!resumenOk) System.out.println("       Resumen Turbana: fin=" + (turbana == null ? "?" : turbana.getValorFin())
+                    + " var=" + (turbana == null ? "?" : turbana.getVariacionAcumuladaPct()));
+            if (!mapaOk) System.out.println("       Mapa 2025 Turbana=" + mapa2025.get("Turbana"));
+            if (!grupoOk) System.out.println("       Grupo 2025: " + g2025.getNotaCalculo() + " var=" + g2025.getVariacionAnualPct());
+            return resumenOk && mapaOk && grupoOk && textoOk;
+        } finally {
+            borrarCarpeta(tmp);
+        }
+    }
+
+    /**
+     * P15: en una copia se importa un CSV con una fila válida y tres inválidas
+     * (fuente inventada, unidad en litros y moneda en USD). Solo debe entrar la válida.
+     */
+    private static boolean probarValidacionImportacion(File dirDatos) throws IOException {
+        Path tmp = copiarDatos(dirDatos);
+        try {
+            CsvRepositorio repo = new CsvRepositorio(tmp.toFile());
+            String encabezado = Files.readAllLines(tmp.resolve("registros_alumbrado.csv"), StandardCharsets.UTF_8).get(0);
+            String base = ",13838,Turbana,Bolívar,2025,9999,EMPRESA DE PRUEBA S.A.S.,%s,Alumbrado Publico,1.0,1500.0,600000.0,600000.0,%s,%s,,OBSERVADO,%s,0";
+            List<String> filas = new ArrayList<>();
+            filas.add(encabezado);
+            filas.add(String.format(base, "Regulado", "kWh", "COP", "SUI-O3-2026-11-25"));
+            filas.add(String.format(base, "No regulado", "kWh", "COP", "FUENTE-INVENTADA"));
+            filas.add(String.format(base, "No regulado", "litros", "COP", "SUI-O3-2026-11-25"));
+            filas.add(String.format(base, "No regulado", "kWh", "USD", "SUI-O3-2026-11-25"));
+            Path csv = tmp.resolve("importar.csv");
+            Files.write(csv, filas, StandardCharsets.UTF_8);
+            ResultadoImportacion res = repo.importarRegistros(csv.toFile(), "admin");
+            String motivos = res.resumen();
+            boolean ok = res.getCantidadImportados() == 1 && res.getCantidadRechazados() == 3
+                    && motivos.contains("FUENTE-INVENTADA") && motivos.contains("litros") && motivos.contains("USD");
+            if (!ok) System.out.println("       Importación: " + motivos.replace("\n", " | "));
+            return ok;
         } finally {
             borrarCarpeta(tmp);
         }

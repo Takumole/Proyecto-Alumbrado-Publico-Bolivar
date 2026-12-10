@@ -1,6 +1,7 @@
 package datos;
 
 import modelo.EstadoCalidad;
+import modelo.FuenteInformacion;
 import modelo.Municipio;
 import modelo.RegistroAlumbrado;
 
@@ -11,18 +12,31 @@ import java.util.Locale;
 
 /**
  * Reglas de validación de registros de alumbrado (RF-09): formato, tipos,
- * valores inválidos y posibles duplicados. Se aplica a registros nuevos,
+ * valores inválidos, unidades, fuente registrada y posibles duplicados. Se aplica a registros nuevos,
  * corregidos e importados; no modifica datos, solo informa los errores.
  */
 public class ValidadorRegistros {
     public static final int ANIO_MINIMO = 2015;
     public static final int ANIO_MAXIMO = 2025;
     public static final String[] TIPOS_USUARIO = {"No regulado", "Regulado", EstadoCalidad.TIPO_USUARIO_SIN_DATO};
+    /** Unidad de consumo de toda la base (SUI reporta energía en kWh). */
+    public static final String UNIDAD_CONSUMO = "kWh";
+    /** Moneda de toda la base (pesos colombianos). */
+    public static final String UNIDAD_MONEDA = "COP";
+    /** Único estrato del alcance del proyecto. */
+    public static final String ESTRATO_ALUMBRADO = "Alumbrado Publico";
 
     private final Collection<Municipio> municipiosValidos;
+    private final Collection<FuenteInformacion> fuentesValidas;
 
-    public ValidadorRegistros(Collection<Municipio> municipiosValidos) {
+    /**
+     * @param municipiosValidos los 7 municipios del grupo (null = no se revisa el municipio)
+     * @param fuentesValidas    fuentes registradas en fuentes.csv (null = no se revisa la fuente)
+     */
+    public ValidadorRegistros(Collection<Municipio> municipiosValidos,
+                              Collection<FuenteInformacion> fuentesValidas) {
         this.municipiosValidos = municipiosValidos;
+        this.fuentesValidas = fuentesValidas;
     }
 
     /**
@@ -76,6 +90,20 @@ public class ValidadorRegistros {
         if (!tipoUsuarioValido(r.getTipoUsuario())) {
             errores.add("Tipo de usuario no válido: '" + r.getTipoUsuario() + "'. Use: " + String.join(", ", TIPOS_USUARIO) + ".");
         }
+        if (!ESTRATO_ALUMBRADO.equalsIgnoreCase(sinTildes(r.getEstrato()))) {
+            errores.add("Estrato no válido: '" + r.getEstrato() + "'. El sistema solo maneja '" + ESTRATO_ALUMBRADO + "'.");
+        }
+        if (!UNIDAD_CONSUMO.equalsIgnoreCase(recortar(r.getUnidadConsumo()))) {
+            errores.add("Unidad de consumo no válida: '" + r.getUnidadConsumo() + "'. Debe ser " + UNIDAD_CONSUMO + ".");
+        }
+        if (!UNIDAD_MONEDA.equalsIgnoreCase(recortar(r.getUnidadMoneda()))) {
+            errores.add("Moneda no válida: '" + r.getUnidadMoneda() + "'. Debe ser " + UNIDAD_MONEDA + " (pesos colombianos).");
+        }
+        if (vacio(r.getIdFuente())) {
+            errores.add("Falta id_fuente: cada dato debe conservar su fuente (RF-12).");
+        } else if (fuentesValidas != null && !fuenteRegistrada(r.getIdFuente())) {
+            errores.add("La fuente '" + r.getIdFuente() + "' no está registrada en fuentes.csv.");
+        }
         validarNumero("Suscriptores", r.getSuscriptores(), false, errores);
         validarNumero("Consumo (kWh)", r.getConsumoKwh(), false, errores);
         // La facturación puede ser negativa: el SUI reporta refacturaciones/ajustes (queda marcada como anomalía).
@@ -127,6 +155,23 @@ public class ValidadorRegistros {
             }
         }
         return null;
+    }
+
+    private boolean fuenteRegistrada(String idFuente) {
+        for (FuenteInformacion f : fuentesValidas) {
+            if (f.getIdFuente().trim().equalsIgnoreCase(idFuente.trim())) return true;
+        }
+        return false;
+    }
+
+    private static String recortar(String s) {
+        return s == null ? "" : s.trim();
+    }
+
+    /** "Alumbrado Público" y "Alumbrado Publico" se aceptan igual. */
+    private static String sinTildes(String s) {
+        return java.text.Normalizer.normalize(recortar(s), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
     }
 
     private static boolean tipoUsuarioValido(String tipo) {

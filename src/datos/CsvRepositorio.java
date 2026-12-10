@@ -289,7 +289,7 @@ public class CsvRepositorio implements RepositorioDatos {
     }
 
     private ValidadorRegistros validador() {
-        return new ValidadorRegistros(municipios);
+        return new ValidadorRegistros(municipios, fuentes);
     }
 
     private String describirCambios(RegistroAlumbrado a, RegistroAlumbrado b) {

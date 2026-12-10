@@ -90,7 +90,10 @@ public class PanelMapaBolivar extends PanelGraficoBase {
                 total += v;
             }
         }
-        List<String> ranking = new ArrayList<>(valores.keySet());
+        List<String> ranking = new ArrayList<>();
+        for (Map.Entry<String, Double> e : valores.entrySet()) {
+            if (e.getValue() != null) ranking.add(e.getKey()); // los municipios sin dato no entran al ranking
+        }
         ranking.sort((a, b) -> Double.compare(valorDe(b), valorDe(a)));
 
         double minLat = 10.22, maxLat = 10.66;
@@ -106,6 +109,7 @@ public class PanelMapaBolivar extends PanelGraficoBase {
             int px = padX + (int) (normX * areaW);
             int py = padY + (int) (normY * areaH);
 
+            boolean sinDato = valores.get(m.getNombre()) == null;
             double val = valorDe(m.getNombre());
             double t = intensidad(val, minLog, maxLog);
             Color c = t < 0 ? GRIS_SIN_VALOR : mezclar(TONO_BAJO, TONO_ALTO, t);
@@ -125,14 +129,18 @@ public class PanelMapaBolivar extends PanelGraficoBase {
             g2.drawString(m.getNombre(), px + radio + 6, py - 2);
             g2.setFont(FUENTE_EJE.deriveFont(10f));
             g2.setColor(new Color(51, 65, 85));
-            g2.drawString(Formateador.abreviar(val, concepto.isMonetario()), px + radio + 6, py + 12);
+            g2.drawString(sinDato ? Formateador.SIN_DATO : Formateador.abreviar(val, concepto.isMonetario()),
+                    px + radio + 6, py + 12);
 
             int puesto = ranking.indexOf(m.getNombre()) + 1;
             String part = total > 0 && val > 0 ? Formateador.participacion(val / total * 100.0) : Formateador.NO_DISPONIBLE;
             String tip = "<html><b>" + html(m.getNombre()) + "</b> (DANE " + m.getCodigoDane() + ")<br>"
-                    + html(concepto.getEtiqueta()) + " " + anio + ": <b>" + html(Formateador.valor(val, concepto)) + "</b><br>"
+                    + html(concepto.getEtiqueta()) + " " + anio + ": <b>"
+                    + html(sinDato ? Formateador.SIN_DATO + " (la fuente no reporta esta vigencia)" : Formateador.valor(val, concepto))
+                    + "</b><br>"
                     + "Participación en el grupo: " + html(part) + "<br>"
-                    + "Puesto " + puesto + " de " + municipios.size() + "<br><i>Clic para ver el detalle municipal</i></html>";
+                    + (sinDato ? "Sin puesto en el ranking" : "Puesto " + puesto + " de " + ranking.size())
+                    + "<br><i>Clic para ver el detalle municipal</i></html>";
             int zona = Math.max(radio + 6, 16);
             agregarZona(new Ellipse2D.Double(px - zona, py - zona, zona * 2, zona * 2), tip, m.getNombre());
         }

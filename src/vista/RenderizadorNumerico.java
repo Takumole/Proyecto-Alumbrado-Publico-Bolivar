@@ -54,7 +54,9 @@ public class RenderizadorNumerico extends DefaultTableCellRenderer {
 
     public static String formatear(Object valor, Formato formato) {
         if (valor == null) {
-            return Formateador.NO_DISPONIBLE;
+            // Un valor faltante no es un cero: «Sin dato»; un porcentaje no calculable: «N/D».
+            return formato == Formato.MONEDA || formato == Formato.KWH
+                    ? Formateador.SIN_DATO : Formateador.NO_DISPONIBLE;
         }
         if (!(valor instanceof Number)) {
             return valor.toString();
